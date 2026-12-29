@@ -1,0 +1,36 @@
+{
+  "name": "ai-karaoke",
+  "version": "0.1.0",
+  "description": "Agent-first local AI karaoke creator — turn any song or YouTube link into word-synced karaoke videos (Stage, Practice, 9:16), LRC/SRT, and interactive Remotion Studio.",
+  "license": "MIT",
+  "homepage": "https://lout33.github.io/ai-karaoke/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lout33/ai-karaoke.git"
+  },
+  "private": false,
+  "type": "module",
+  "scripts": {
+    "start": "remotion studio src/index.ts",
+    "studio": "remotion studio src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "python3 -B -m unittest scripts/test_pipeline.py -v",
+    "render:stage": "remotion render src/index.ts KaraokeStage",
+    "render:practice": "remotion render src/index.ts KaraokePractice",
+    "render:vertical": "remotion render src/index.ts KaraokeVertical"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.552",
+    "@remotion/media": "4.0.552",
+    "@remotion/zod-types": "4.0.552",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.552",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5",
+    "typescript": "5.9.3"
+  }
+}

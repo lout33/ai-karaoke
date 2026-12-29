@@ -1,0 +1,969 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AI Karaoke — Interactive Browser Player</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎤</text></svg>" />
+<style>
+  :root {
+    --bg: #070911;
+    --panel: rgba(13, 18, 30, 0.92);
+    --card: rgba(20, 22, 32, 0.92);
+    --border: rgba(255, 255, 255, 0.12);
+    --ink: #ffffff;
+    --dim: rgba(255, 255, 255, 0.62);
+    --muted: rgba(255, 255, 255, 0.36);
+    --accent: #ffe36e;
+    --secondary: #72f3ff;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background:
+      radial-gradient(circle at 50% 38%, rgba(114, 243, 255, 0.09), transparent 38%),
+      radial-gradient(circle at 50% 92%, rgba(255, 227, 110, 0.08), transparent 38%),
+      linear-gradient(180deg, #0b1020 0%, var(--bg) 64%, #04050a 100%);
+    color: var(--ink);
+    font-family: "Avenir Next", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app {
+    max-width: 1220px;
+    min-height: 100vh;
+    margin: 0 auto;
+    padding: 20px 24px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  header.topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(114, 243, 255, 0.35);
+    color: var(--secondary);
+    background: rgba(114, 243, 255, 0.08);
+    flex-shrink: 0;
+  }
+  .song-meta {
+    min-width: 0;
+  }
+  .song-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .song-sub {
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  button, .btn-link {
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 13px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+  }
+  button:hover, .btn-link:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+  button:active { transform: scale(0.98); }
+  button.active {
+    background: rgba(255, 227, 110, 0.16);
+    border-color: rgba(255, 227, 110, 0.55);
+    color: var(--accent);
+  }
+  button.secondary-active {
+    background: rgba(114, 243, 255, 0.14);
+    border-color: rgba(114, 243, 255, 0.55);
+    color: var(--secondary);
+  }
+  button.play-btn {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #070911;
+    font-weight: 900;
+    min-width: 96px;
+  }
+  button.play-btn:hover { background: #ffea8d; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .segmented {
+    display: inline-flex;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .segmented button {
+    border: none;
+    background: transparent;
+    padding: 5px 11px;
+    border-radius: 8px;
+    color: var(--dim);
+  }
+  .segmented button.active {
+    background: rgba(255, 227, 110, 0.18);
+    color: var(--accent);
+  }
+
+  /* Main karaoke viewport */
+  main.stage-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 430px;
+  }
+  .stage-view {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    padding: 16px 0;
+  }
+  .cue-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    font-size: 14px;
+    font-weight: 900;
+    letter-spacing: 2.2px;
+    text-transform: uppercase;
+  }
+  .cue-pill {
+    padding: 7px 14px;
+    border-radius: 999px;
+    color: #070911;
+    background: var(--accent);
+  }
+  .cue-pill.preview { background: var(--secondary); }
+  .cue-detail { color: var(--dim); font-variant-numeric: tabular-nums; }
+
+  .lyric-card {
+    position: relative;
+    width: 100%;
+    max-width: 980px;
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    padding: 36px 42px 46px;
+    border-radius: 26px;
+    border: 2px solid rgba(255, 227, 110, 0.34);
+    background: rgba(24, 23, 28, 0.94);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5), 0 0 56px rgba(255, 227, 110, 0.1);
+  }
+  .lyric-card.preview {
+    border-color: rgba(114, 243, 255, 0.3);
+    background: rgba(17, 28, 44, 0.9);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45), 0 0 52px rgba(114, 243, 255, 0.08);
+  }
+  .lyric-main {
+    font-size: clamp(28px, 4.2vw, 56px);
+    line-height: 1.15;
+    font-weight: 900;
+    letter-spacing: -1.1px;
+    text-wrap: balance;
+  }
+  .word {
+    display: inline-block;
+    margin-right: 0.25em;
+    margin-bottom: 0.06em;
+    color: rgba(255, 255, 255, 0.38);
+    transition: transform 0.08s ease;
+  }
+  .word.sung, .word.preview { color: #ffffff; }
+  .word.active-snap {
+    color: var(--accent);
+    text-shadow: 0 0 22px rgba(255, 227, 110, 0.65);
+    transform: scale(1.05);
+  }
+  .word.active-smooth {
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 12px rgba(255, 227, 110, 0.48));
+    transform: scale(1.05);
+  }
+  .line-bar-track {
+    position: absolute;
+    left: 42px;
+    right: 42px;
+    bottom: 20px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+  }
+  .line-bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .next-wrap {
+    text-align: center;
+    max-width: 880px;
+    cursor: pointer;
+    padding: 6px 14px;
+    border-radius: 12px;
+  }
+  .next-wrap:hover { background: rgba(255, 255, 255, 0.04); }
+  .next-label {
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--secondary);
+    margin-bottom: 6px;
+  }
+  .next-text {
+    font-size: clamp(18px, 2.2vw, 28px);
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.72);
+    text-wrap: balance;
+  }
+
+  /* Practice Stanza View */
+  .practice-card {
+    width: 100%;
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 28px 34px 24px;
+    border-radius: 26px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(11, 16, 27, 0.92);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.36);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .practice-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .practice-kicker {
+    font-size: 11.5px;
+    font-weight: 900;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.56);
+  }
+  .practice-title {
+    margin-top: 4px;
+    font-size: 24px;
+    font-weight: 900;
+  }
+  .practice-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 0;
+  }
+  .p-line {
+    padding: 10px 16px;
+    border-left: 5px solid transparent;
+    border-radius: 12px;
+    font-size: clamp(20px, 2.5vw, 31px);
+    line-height: 1.25;
+    font-weight: 640;
+    color: rgba(255, 255, 255, 0.62);
+    cursor: pointer;
+    transition: background 0.12s ease;
+  }
+  .p-line:hover { background: rgba(255, 255, 255, 0.04); }
+  .p-line.done { color: rgba(255, 255, 255, 0.34); }
+  .p-line.current {
+    border-left-color: var(--accent);
+    background: rgba(255, 227, 110, 0.12);
+    font-weight: 880;
+    color: #ffffff;
+  }
+  .p-line.current.preview {
+    border-left-color: var(--secondary);
+    background: rgba(114, 243, 255, 0.12);
+  }
+  .practice-hint {
+    font-size: 13px;
+    color: var(--dim);
+  }
+
+  /* Scrubber + Transport Dock */
+  .controls-dock {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .scrub-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .clock {
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--dim);
+    min-width: 92px;
+  }
+  input[type="range"].scrub {
+    flex: 1;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .bar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .slider-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--dim);
+  }
+  .slider-pill input[type="range"] {
+    width: 90px;
+    accent-color: var(--secondary);
+    cursor: pointer;
+  }
+  .status-line {
+    font-size: 12px;
+    color: var(--dim);
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  /* Local loader modal */
+  dialog {
+    background: #101522;
+    color: var(--ink);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 20px;
+    padding: 22px 24px;
+    max-width: 520px;
+    width: calc(100% - 32px);
+    box-shadow: 0 28px 90px rgba(0, 0, 0, 0.7);
+  }
+  dialog::backdrop {
+    background: rgba(0, 0, 0, 0.68);
+    backdrop-filter: blur(4px);
+  }
+  .drop-zone {
+    margin: 14px 0;
+    padding: 22px 16px;
+    border: 2px dashed rgba(114, 243, 255, 0.4);
+    border-radius: 14px;
+    text-align: center;
+    background: rgba(114, 243, 255, 0.05);
+    font-size: 13.5px;
+    color: var(--dim);
+  }
+  .drop-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(255, 227, 110, 0.1);
+    color: #fff;
+  }
+  code {
+    background: rgba(255, 255, 255, 0.08);
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge">AI Karaoke</span>
+      <div class="song-meta">
+        <h1 class="song-title" id="songTitle">Loading demo track…</h1>
+        <div class="song-sub" id="songSub">Interactive dual-stem browser player</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="segmented" role="tablist" aria-label="View layout">
+        <button id="modeStageBtn" class="active" type="button">Stage</button>
+        <button id="modePracticeBtn" type="button">Practice</button>
+      </div>
+      <button id="openLocalBtn" type="button">Load Local Song</button>
+      <a class="btn-link" href="https://github.com/lout33/ai-karaoke" target="_blank" rel="noreferrer">GitHub</a>
+    </div>
+  </header>
+
+  <main class="stage-wrap" id="stageContainer"></main>
+
+  <section class="controls-dock" aria-label="Player controls">
+    <div class="scrub-row">
+      <span class="clock" id="clockLabel">0:00 / 0:00</span>
+      <input id="scrubRange" class="scrub" type="range" min="0" max="100" step="0.05" value="0" aria-label="Seek timeline" />
+    </div>
+    <div class="bar-row">
+      <div class="ctrl-group">
+        <button id="playBtn" class="play-btn" type="button">▶ Play</button>
+        <button id="prevLineBtn" type="button" title="Previous line (Up Arrow)">↑ Prev</button>
+        <button id="nextLineBtn" type="button" title="Next line (Down Arrow)">↓ Next</button>
+        <button id="loopLineBtn" type="button" title="Loop current line (L)">⟲ Loop Line</button>
+      </div>
+
+      <div class="ctrl-group">
+        <label class="slider-pill" title="Mix in isolated vocal guide stem">
+          <span>Guide Vocal</span>
+          <input id="vocalVolRange" type="range" min="0" max="1" step="0.01" value="0.15" />
+          <span id="vocalVolPct">15%</span>
+        </label>
+
+        <div class="segmented" aria-label="Playback speed">
+          <button class="speed-btn" data-speed="0.75" type="button">0.75×</button>
+          <button class="speed-btn" data-speed="0.85" type="button">0.85×</button>
+          <button class="speed-btn active" data-speed="1" type="button">1.0×</button>
+        </div>
+
+        <button id="sweepBtn" class="secondary-active" type="button" title="Toggle smooth sweep vs snap">Sweep: Smooth</button>
+      </div>
+    </div>
+    <div class="status-line">
+      <span id="statusText">Ready — Space play/pause · ↑/↓ lines · L loop line</span>
+      <span>Built-in demo: original song <em>Every Prompt</em></span>
+    </div>
+  </section>
+</div>
+
+<dialog id="localDialog">
+  <h2 style="margin:0 0 6px;font-size:18px;">Load a Local Song Folder</h2>
+  <p style="margin:0;color:var(--dim);font-size:13px;line-height:1.45;">
+    Select the files from any song folder generated with <code>ai_karaoke.py create</code>
+    (<code>manifest.json</code> + <code>instrumental.mp3</code> + optional <code>vocals.mp3</code>).
+    Everything stays 100% local in your browser.
+  </p>
+  <div class="drop-zone" id="dropZone">
+    Drop <code>manifest.json</code> + audio stems here, or pick files/folder below
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button id="pickFolderBtn" type="button">Pick Song Folder</button>
+      <button id="pickFilesBtn" type="button">Pick Files…</button>
+      <button id="resetDemoBtn" type="button">Reset to Demo</button>
+    </div>
+    <button id="closeDialogBtn" type="button">Close</button>
+  </div>
+  <input id="folderInput" type="file" webkitdirectory multiple hidden />
+  <input id="filesInput" type="file" multiple accept=".json,audio/*" hidden />
+</dialog>
+
+<script>
+(() => {
+  const DEFAULT_MANIFEST = 'demo/every-prompt/manifest.json';
+
+  const COPY = {
+    en: {
+      now: 'Now',
+      next: 'Next',
+      firstLine: 'First line',
+      upNext: 'Up next',
+      lastLine: 'Last line',
+      startsIn: (s) => `Starts in ${s}s`,
+      lineOf: (c, t) => `Line ${c} / ${t}`,
+      stanza: (i) => `Stanza ${i}`,
+      singAlong: 'Sing along — word by word',
+      practiceHint: 'Click any line to jump straight there. Toggle Loop Line (L) to drill a phrase.',
+      end: 'End',
+    },
+    es: {
+      now: 'Ahora',
+      next: 'Sigue',
+      firstLine: 'Primera línea',
+      upNext: 'Ya viene',
+      lastLine: 'Última línea',
+      startsIn: (s) => `Empieza en ${s}s`,
+      lineOf: (c, t) => `Línea ${c} / ${t}`,
+      stanza: (i) => `Estrofa ${i}`,
+      singAlong: 'Canta palabra por palabra',
+      practiceHint: 'Haz clic en cualquier línea para saltar ahí. Usa Loop Line (L) para practicar una frase.',
+      end: 'Fin',
+    },
+  };
+
+  const state = {
+    manifest: null,
+    paragraphs: [],
+    layout: 'stage',
+    sweep: 'smooth',
+    speed: 1,
+    guideVocalVolume: 0.15,
+    loopLine: false,
+    playing: false,
+    currentTime: 0,
+    objectUrls: [],
+  };
+
+  const instAudio = new Audio();
+  const vocalAudio = new Audio();
+  instAudio.preload = 'auto';
+  vocalAudio.preload = 'auto';
+  instAudio.preservesPitch = true;
+  vocalAudio.preservesPitch = true;
+
+  const $ = (id) => document.getElementById(id);
+  const stageContainer = $('stageContainer');
+  const songTitle = $('songTitle');
+  const songSub = $('songSub');
+  const clockLabel = $('clockLabel');
+  const scrubRange = $('scrubRange');
+  const playBtn = $('playBtn');
+  const loopLineBtn = $('loopLineBtn');
+  const vocalVolRange = $('vocalVolRange');
+  const vocalVolPct = $('vocalVolPct');
+  const sweepBtn = $('sweepBtn');
+  const modeStageBtn = $('modeStageBtn');
+  const modePracticeBtn = $('modePracticeBtn');
+  const statusText = $('statusText');
+  const localDialog = $('localDialog');
+
+  const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
+
+  const fmtClock = (sec) => {
+    const s = Math.max(0, Math.floor(sec));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
+  const getLang = () => {
+    const raw = (state.manifest?.language || 'en').toLowerCase();
+    return raw.startsWith('es') || raw.includes('spanish') ? 'es' : 'en';
+  };
+
+  const buildParagraphs = (manifest) => {
+    const lyrics = manifest.lyrics || [];
+    if (!lyrics.length) return [];
+    let starts = Array.isArray(manifest.paragraphStarts) && manifest.paragraphStarts.length
+      ? [0, ...manifest.paragraphStarts]
+      : [0];
+    starts = Array.from(new Set(starts.filter((i) => Number.isInteger(i) && i >= 0 && i < lyrics.length)))
+      .sort((a, b) => a - b);
+    return starts.map((startIndex, idx) => ({
+      startIndex,
+      lines: lyrics.slice(startIndex, starts[idx + 1] ?? lyrics.length),
+    }));
+  };
+
+  const revokeUrls = () => {
+    while (state.objectUrls.length) {
+      URL.revokeObjectURL(state.objectUrls.pop());
+    }
+  };
+
+  const pausePlayback = () => {
+    instAudio.pause();
+    vocalAudio.pause();
+    state.playing = false;
+    playBtn.textContent = '▶ Play';
+  };
+
+  const seekTo = (seconds) => {
+    const maxDur = state.manifest?.duration || instAudio.duration || 0;
+    const t = clamp(seconds, 0, Math.max(0, maxDur - 0.02));
+    state.currentTime = t;
+    if (Number.isFinite(instAudio.duration) || instAudio.readyState >= 1) {
+      instAudio.currentTime = t;
+    }
+    if (vocalAudio.src && (Number.isFinite(vocalAudio.duration) || vocalAudio.readyState >= 1)) {
+      vocalAudio.currentTime = t;
+    }
+    renderFrame();
+  };
+
+  const applyVolumesAndSpeed = () => {
+    instAudio.volume = 1;
+    instAudio.playbackRate = state.speed;
+    vocalAudio.volume = state.guideVocalVolume;
+    vocalAudio.playbackRate = state.speed;
+    vocalVolPct.textContent = `${Math.round(state.guideVocalVolume * 100)}%`;
+  };
+
+  const loadTrack = (manifest, instUrl, vocalUrl) => {
+    pausePlayback();
+    state.manifest = manifest;
+    state.paragraphs = buildParagraphs(manifest);
+    state.currentTime = 0;
+
+    songTitle.textContent = manifest.artist ? `${manifest.title} — ${manifest.artist}` : manifest.title;
+    songSub.textContent = `${manifest.lyrics.length} lines · ${state.paragraphs.length} stanzas · ${fmtClock(manifest.duration)}`;
+    scrubRange.max = String(manifest.duration || 1);
+    scrubRange.value = '0';
+
+    instAudio.src = instUrl;
+    instAudio.load();
+
+    if (vocalUrl) {
+      vocalAudio.src = vocalUrl;
+      vocalAudio.load();
+      vocalVolRange.disabled = false;
+      statusText.textContent = 'Loaded instrumental + guide vocal stem.';
+    } else {
+      vocalAudio.removeAttribute('src');
+      vocalAudio.load();
+      vocalVolRange.disabled = true;
+      vocalVolPct.textContent = 'N/A';
+      statusText.textContent = 'Loaded single audio track (no separate guide vocal stem).';
+    }
+
+    applyVolumesAndSpeed();
+    renderFrame();
+  };
+
+  async function loadDemoTrack() {
+    revokeUrls();
+    const res = await fetch(DEFAULT_MANIFEST);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const manifest = await res.json();
+    loadTrack(manifest, manifest.instrumentalFile, manifest.vocalsFile || null);
+  }
+
+  const getLineIndices = (t) => {
+    const lyrics = state.manifest?.lyrics || [];
+    const activeIndex = lyrics.findIndex((l) => t >= l.start && t <= l.end);
+    const upcomingIndex = lyrics.findIndex((l) => t < l.start);
+    const first = lyrics[0];
+    const last = lyrics[lyrics.length - 1];
+    const isReady = Boolean(first && t < first.start);
+    const isFinished = Boolean(last && t > last.end + 0.65);
+    const displayIndex = activeIndex >= 0 ? activeIndex : upcomingIndex >= 0 ? upcomingIndex : Math.max(0, lyrics.length - 1);
+    return {activeIndex, upcomingIndex, isReady, isFinished, displayIndex};
+  };
+
+  const renderWordHtml = (word, t, preview) => {
+    const isActive = !preview && t >= word.start && t <= word.end;
+    const isSung = !preview && t > word.end;
+    if (preview) return `<span class="word preview">${escapeHtml(word.text)}</span>`;
+    if (isSung) return `<span class="word sung">${escapeHtml(word.text)}</span>`;
+    if (!isActive) return `<span class="word">${escapeHtml(word.text)}</span>`;
+    if (state.sweep === 'snap') {
+      return `<span class="word active-snap">${escapeHtml(word.text)}</span>`;
+    }
+    const pct = Math.round(clamp((t - word.start) / Math.max(0.02, word.end - word.start), 0, 1) * 100);
+    const grad = `background-image:linear-gradient(90deg,#ffe36e 0% ${pct}%,rgba(255,255,255,0.44) ${pct}% 100%)`;
+    return `<span class="word active-smooth" style="${grad}">${escapeHtml(word.text)}</span>`;
+  };
+
+  const escapeHtml = (str) =>
+    String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  function renderFrame() {
+    if (!state.manifest) return;
+    const t = state.currentTime;
+    const dur = state.manifest.duration || 0;
+    const copy = COPY[getLang()];
+    clockLabel.textContent = `${fmtClock(t)} / ${fmtClock(dur)}`;
+    scrubRange.value = String(t);
+
+    const lyrics = state.manifest.lyrics;
+    const {activeIndex, upcomingIndex, isReady, isFinished, displayIndex} = getLineIndices(t);
+    const currentLine = lyrics[displayIndex];
+    const nextLine = lyrics[displayIndex + 1];
+    const isPreview = activeIndex === -1 && upcomingIndex !== -1;
+
+    if (state.layout === 'stage') {
+      if (isFinished) {
+        stageContainer.innerHTML = `
+          <div class="stage-view">
+            <div style="font-size:clamp(54px,8vw,108px);font-weight:950;color:var(--accent);letter-spacing:4px;text-transform:uppercase;">${copy.end}</div>
+            <div style="font-size:24px;color:var(--dim);font-weight:700;">${escapeHtml(songTitle.textContent)}</div>
+          </div>`;
+        return;
+      }
+      if (!currentLine) return;
+      const cueLabel = isReady ? copy.firstLine : isPreview ? copy.upNext : displayIndex === lyrics.length - 1 ? copy.lastLine : copy.now;
+      const cueDetail = isPreview
+        ? copy.startsIn(Math.max(1, Math.ceil(currentLine.start - t)))
+        : copy.lineOf(displayIndex + 1, lyrics.length);
+      const linePct = isPreview ? 0 : clamp((t - currentLine.start) / Math.max(0.02, currentLine.end - currentLine.start), 0, 1) * 100;
+      const wordsHtml = currentLine.words.map((w) => renderWordHtml(w, t, isPreview)).join('');
+
+      stageContainer.innerHTML = `
+        <div class="stage-view">
+          <div class="cue-row">
+            <span class="cue-pill ${isPreview ? 'preview' : ''}">${cueLabel}</span>
+            <span class="cue-detail">${cueDetail}</span>
+          </div>
+          <div class="lyric-card ${isPreview ? 'preview' : ''}">
+            <div class="lyric-main">${wordsHtml}</div>
+            ${isPreview ? '' : `<div class="line-bar-track"><div class="line-bar-fill" style="width:${linePct.toFixed(1)}%"></div></div>`}
+          </div>
+          ${!isReady && nextLine ? `
+            <div class="next-wrap" id="nextLineSeek" title="Click to jump to next line">
+              <div class="next-label">${copy.next}</div>
+              <div class="next-text">${escapeHtml(nextLine.text)}</div>
+            </div>` : ''}
+        </div>`;
+
+      const nextSeek = $('nextLineSeek');
+      if (nextSeek && nextLine) {
+        nextSeek.onclick = () => seekTo(Math.max(0, nextLine.start - 0.15));
+      }
+      return;
+    }
+
+    const pIdx = Math.max(0, state.paragraphs.findIndex((p) => displayIndex >= p.startIndex && displayIndex < p.startIndex + p.lines.length));
+    const para = state.paragraphs[pIdx];
+    if (!para) return;
+
+    const linesHtml = para.lines.map((line, localIdx) => {
+      const globalIdx = para.startIndex + localIdx;
+      const isCurrent = globalIdx === displayIndex;
+      const isDone = globalIdx < displayIndex;
+      const cls = isCurrent ? `p-line current ${isPreview ? 'preview' : ''}` : isDone ? 'p-line done' : 'p-line';
+      const inner = isCurrent ? line.words.map((w) => renderWordHtml(w, t, isPreview)).join('') : escapeHtml(line.text);
+      return `<div class="${cls}" data-line-index="${globalIdx}">${inner}</div>`;
+    }).join('');
+
+    stageContainer.innerHTML = `
+      <div class="practice-card">
+        <div class="practice-head">
+          <div>
+            <div class="practice-kicker">${copy.singAlong}</div>
+            <div class="practice-title">${copy.stanza(pIdx + 1)}</div>
+          </div>
+          <div style="color:var(--dim);font-weight:760;font-variant-numeric:tabular-nums;">${pIdx + 1} / ${state.paragraphs.length}</div>
+        </div>
+        <div class="practice-lines">${linesHtml}</div>
+        <div class="practice-hint">${copy.practiceHint}</div>
+      </div>`;
+
+    stageContainer.querySelectorAll('.p-line').forEach((el) => {
+      el.onclick = () => {
+        const idx = Number(el.dataset.lineIndex);
+        const target = lyrics[idx];
+        if (target) seekTo(Math.max(0, target.start - 0.12));
+      };
+    });
+  }
+
+  function tick() {
+    if (state.playing && !instAudio.paused) {
+      state.currentTime = instAudio.currentTime;
+      if (vocalAudio.src && vocalAudio.readyState >= 2) {
+        if (vocalAudio.paused && state.guideVocalVolume > 0) {
+          vocalAudio.currentTime = state.currentTime;
+          vocalAudio.play().catch(() => {});
+        } else if (Math.abs(vocalAudio.currentTime - state.currentTime) > 0.05) {
+          vocalAudio.currentTime = state.currentTime;
+        }
+      }
+      if (state.loopLine && state.manifest) {
+        const {displayIndex} = getLineIndices(state.currentTime);
+        const line = state.manifest.lyrics[displayIndex];
+        if (line && state.currentTime > line.end + 0.15) {
+          seekTo(Math.max(0, line.start - 0.25));
+        }
+      }
+      renderFrame();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  async function togglePlay() {
+    if (!state.manifest) return;
+    if (state.playing) {
+      pausePlayback();
+      return;
+    }
+    try {
+      instAudio.currentTime = state.currentTime;
+      await instAudio.play();
+      if (vocalAudio.src) {
+        vocalAudio.currentTime = state.currentTime;
+        if (state.guideVocalVolume > 0) {
+          vocalAudio.play().catch(() => {});
+        }
+      }
+      state.playing = true;
+      playBtn.textContent = '⏸ Pause';
+    } catch (err) {
+      statusText.textContent = `Playback blocked: ${err.message}`;
+    }
+  }
+
+  const jumpLine = (delta) => {
+    if (!state.manifest) return;
+    const lyrics = state.manifest.lyrics;
+    const {displayIndex} = getLineIndices(state.currentTime);
+    const targetIdx = clamp(displayIndex + delta, 0, lyrics.length - 1);
+    const target = lyrics[targetIdx];
+    if (target) seekTo(Math.max(0, target.start - 0.12));
+  };
+
+  async function handleFileList(files) {
+    const list = Array.from(files);
+    const manifestFile = list.find((f) => f.name.endsWith('manifest.json')) || list.find((f) => f.name.endsWith('.json'));
+    const audioFiles = list.filter((f) => /\.(mp3|wav|m4a|ogg|flac)$/i.test(f.name));
+    if (!manifestFile || !audioFiles.length) {
+      statusText.textContent = 'Please select manifest.json plus at least instrumental audio.';
+      return;
+    }
+    const manifest = JSON.parse(await manifestFile.text());
+    const instFile = audioFiles.find((f) => /instrumental|other|no_vocals/i.test(f.name)) || audioFiles[0];
+    const vocalFile = audioFiles.find((f) => /vocal/i.test(f.name) && f !== instFile) || null;
+    revokeUrls();
+    const instUrl = URL.createObjectURL(instFile);
+    state.objectUrls.push(instUrl);
+    let vocalUrl = null;
+    if (vocalFile) {
+      vocalUrl = URL.createObjectURL(vocalFile);
+      state.objectUrls.push(vocalUrl);
+    }
+    loadTrack(manifest, instUrl, vocalUrl);
+    localDialog.close();
+  }
+
+  playBtn.onclick = togglePlay;
+  $('prevLineBtn').onclick = () => jumpLine(-1);
+  $('nextLineBtn').onclick = () => jumpLine(1);
+  loopLineBtn.onclick = () => {
+    state.loopLine = !state.loopLine;
+    loopLineBtn.classList.toggle('active', state.loopLine);
+  };
+  scrubRange.oninput = () => seekTo(Number(scrubRange.value));
+  vocalVolRange.oninput = () => {
+    state.guideVocalVolume = Number(vocalVolRange.value);
+    applyVolumesAndSpeed();
+    if (state.playing && vocalAudio.src && state.guideVocalVolume > 0 && vocalAudio.paused) {
+      vocalAudio.currentTime = instAudio.currentTime;
+      vocalAudio.play().catch(() => {});
+    }
+  };
+  sweepBtn.onclick = () => {
+    state.sweep = state.sweep === 'smooth' ? 'snap' : 'smooth';
+    sweepBtn.textContent = `Sweep: ${state.sweep === 'smooth' ? 'Smooth' : 'Snap'}`;
+    renderFrame();
+  };
+  modeStageBtn.onclick = () => {
+    state.layout = 'stage';
+    modeStageBtn.classList.add('active');
+    modePracticeBtn.classList.remove('active');
+    renderFrame();
+  };
+  modePracticeBtn.onclick = () => {
+    state.layout = 'practice';
+    modePracticeBtn.classList.add('active');
+    modeStageBtn.classList.remove('active');
+    renderFrame();
+  };
+  document.querySelectorAll('.speed-btn').forEach((btn) => {
+    btn.onclick = () => {
+      state.speed = Number(btn.dataset.speed);
+      document.querySelectorAll('.speed-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      applyVolumesAndSpeed();
+    };
+  });
+
+  instAudio.addEventListener('ended', pausePlayback);
+
+  $('openLocalBtn').onclick = () => localDialog.showModal();
+  $('closeDialogBtn').onclick = () => localDialog.close();
+  $('pickFolderBtn').onclick = () => $('folderInput').click();
+  $('pickFilesBtn').onclick = () => $('filesInput').click();
+  $('folderInput').onchange = (e) => handleFileList(e.target.files);
+  $('filesInput').onchange = (e) => handleFileList(e.target.files);
+  $('resetDemoBtn').onclick = () => {
+    loadDemoTrack().catch((err) => { statusText.textContent = `Demo load failed: ${err.message}`; });
+    localDialog.close();
+  };
+  const dropZone = $('dropZone');
+  dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('dragover'); };
+  dropZone.ondragleave = () => dropZone.classList.remove('dragover');
+  dropZone.ondrop = (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    if (e.dataTransfer?.files?.length) handleFileList(e.dataTransfer.files);
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (localDialog.open) return;
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    else if (e.code === 'ArrowUp') { e.preventDefault(); jumpLine(-1); }
+    else if (e.code === 'ArrowDown') { e.preventDefault(); jumpLine(1); }
+    else if (e.code === 'ArrowLeft') { e.preventDefault(); seekTo(state.currentTime - 5); }
+    else if (e.code === 'ArrowRight') { e.preventDefault(); seekTo(state.currentTime + 5); }
+    else if (e.key === 'l' || e.key === 'L') { loopLineBtn.click(); }
+  });
+
+  // Expose minimal debug/automation handle for tests
+  window.aiKaraokePlayer = {
+    seekTo,
+    setLayout: (layout) => (layout === 'practice' ? modePracticeBtn.click() : modeStageBtn.click()),
+    getState: () => ({
+      title: state.manifest?.title,
+      lines: state.manifest?.lyrics?.length || 0,
+      layout: state.layout,
+      currentTime: state.currentTime,
+    }),
+  };
+
+  loadDemoTrack().catch((err) => {
+    songTitle.textContent = 'Could not load built-in demo';
+    statusText.textContent = err.message;
+  });
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
