@@ -793,3 +793,61 @@ def write_srt(manifest: dict[str, Any], path: Path) -> None:
         blocks.append(f"{idx}\n{_fmt_srt_ts(float(line['start']))} --> {_fmt_srt_ts(float(line['end']))}\n{line['text']}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
+
+
+def _fmt_ass_ts(seconds: float) -> str:
+    cs_total = max(0, int(round(seconds * 100)))
+    hours, rem = divmod(cs_total, 360_000)
+    minutes, rem = divmod(rem, 6_000)
+    secs, cs = divmod(rem, 100)
+    return f"{hours}:{minutes:02d}:{secs:02d}.{cs:02d}"
+
+
+def _escape_ass(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+
+
+def write_ass(manifest: dict[str, Any], path: Path) -> None:
+    title = _escape_ass(str(manifest.get("title") or "AI Karaoke"))
+    header = (
+        "[Script Info]\n"
+        f"Title: {title}\n"
+        "ScriptType: v4.00+\n"
+        "PlayResX: 1920\n"
+        "PlayResY: 1080\n"
+        "WrapStyle: 2\n"
+        "ScaledBorderAndShadow: yes\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+        "Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Karaoke,Arial,74,&H006EE3FF,&H66FFFFFF,&H00110907,&H80000000,"
+        "-1,0,0,0,100,100,0,0,1,3,0,5,120,120,80,1\n"
+        "Style: NextLine,Arial,40,&HB8FFFFFF,&HB8FFFFFF,&H00110907,&H80000000,"
+        "0,0,0,0,100,100,0,0,1,2,0,2,120,120,140,1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+    lines = manifest.get("lyrics", [])
+    events: list[str] = []
+    for idx, line in enumerate(lines):
+        start_s = float(line["start"])
+        end_s = max(start_s + 0.1, float(line["end"]))
+        display_start = max(0.0, start_s - 0.5)
+        lead_cs = max(0, int(round((start_s - display_start) * 100)))
+        parts = [f"{{\\kf{lead_cs}}}"] if lead_cs > 0 else []
+        words = line.get("words", [])
+        for w_idx, w in enumerate(words):
+            dur_cs = max(2, int(round((float(w["end"]) - float(w["start"])) * 100)))
+            space = " " if w_idx < len(words) - 1 else ""
+            parts.append(f"{{\\kf{dur_cs}}}{_escape_ass(str(w['text']))}{space}")
+        events.append(
+            f"Dialogue: 1,{_fmt_ass_ts(display_start)},{_fmt_ass_ts(end_s)},Karaoke,,0,0,0,,{''.join(parts)}"
+        )
+        if idx + 1 < len(lines):
+            next_line = lines[idx + 1]
+            events.append(
+                f"Dialogue: 0,{_fmt_ass_ts(display_start)},{_fmt_ass_ts(end_s)},NextLine,,0,0,0,,Next: {_escape_ass(str(next_line['text']))}"
+            )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")

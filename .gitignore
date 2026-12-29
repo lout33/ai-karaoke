@@ -1,8 +1,7 @@
-node_modules/
+songs/
 out/
 dist/
 .venv/
 __pycache__/
 *.pyc
 .DS_Store
-public/songs/

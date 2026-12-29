@@ -3,17 +3,15 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>AI Karaoke — Interactive Browser Player</title>
+<title>AI Karaoke — Interactive Player</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎤</text></svg>" />
 <style>
   :root {
     --bg: #070911;
     --panel: rgba(13, 18, 30, 0.92);
-    --card: rgba(20, 22, 32, 0.92);
     --border: rgba(255, 255, 255, 0.12);
     --ink: #ffffff;
-    --dim: rgba(255, 255, 255, 0.62);
-    --muted: rgba(255, 255, 255, 0.36);
+    --dim: rgba(255, 255, 255, 0.65);
     --accent: #ffe36e;
     --secondary: #72f3ff;
   }
@@ -30,19 +28,19 @@
     -webkit-font-smoothing: antialiased;
   }
   .app {
-    max-width: 1220px;
+    max-width: 1240px;
     min-height: 100vh;
     margin: 0 auto;
-    padding: 20px 24px 24px;
+    padding: 18px 24px 22px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
   }
   header.topbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 14px;
     flex-wrap: wrap;
   }
   .brand {
@@ -63,9 +61,7 @@
     background: rgba(114, 243, 255, 0.08);
     flex-shrink: 0;
   }
-  .song-meta {
-    min-width: 0;
-  }
+  .song-meta { min-width: 0; }
   .song-title {
     margin: 0;
     font-size: 19px;
@@ -84,6 +80,27 @@
     gap: 8px;
     flex-wrap: wrap;
   }
+  select.song-select {
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0 11px;
+    height: 34px;
+    line-height: 34px;
+    max-width: 220px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  select.song-select option {
+    background: #0d121e;
+    color: #ffffff;
+  }
   button, .btn-link {
     font: inherit;
     font-size: 13px;
@@ -97,9 +114,7 @@
     text-decoration: none;
     transition: background 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
   }
-  button:hover, .btn-link:hover {
-    background: rgba(255, 255, 255, 0.12);
-  }
+  button:hover, .btn-link:hover { background: rgba(255, 255, 255, 0.12); }
   button:active { transform: scale(0.98); }
   button.active {
     background: rgba(255, 227, 110, 0.16);
@@ -141,6 +156,19 @@
     color: var(--accent);
   }
 
+  .reload-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(114, 243, 255, 0.42);
+    background: rgba(114, 243, 255, 0.1);
+    font-size: 13px;
+  }
+  .reload-banner.show { display: flex; }
+
   /* Main karaoke viewport */
   main.stage-wrap {
     flex: 1;
@@ -153,17 +181,18 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 20px;
-    padding: 16px 0;
+    gap: 18px;
+    padding: 12px 0;
   }
   .cue-row {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 14px;
+    gap: 12px;
+    flex-wrap: wrap;
     font-size: 14px;
     font-weight: 900;
-    letter-spacing: 2.2px;
+    letter-spacing: 2px;
     text-transform: uppercase;
   }
   .cue-pill {
@@ -174,6 +203,16 @@
   }
   .cue-pill.preview { background: var(--secondary); }
   .cue-detail { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .skip-intro-btn {
+    font-size: 12px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border-color: rgba(114, 243, 255, 0.45);
+    color: var(--secondary);
+    background: rgba(114, 243, 255, 0.12);
+    text-transform: none;
+    letter-spacing: 0.2px;
+  }
 
   .lyric-card {
     position: relative;
@@ -266,15 +305,16 @@
     width: 100%;
     max-width: 980px;
     margin: 0 auto;
-    padding: 28px 34px 24px;
+    padding: 26px 34px 22px;
     border-radius: 26px;
     border: 1px solid rgba(255, 255, 255, 0.16);
     background: rgba(11, 16, 27, 0.92);
     box-shadow: 0 24px 80px rgba(0, 0, 0, 0.36);
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
   }
+  .practice-card.dense { padding: 20px 28px 18px; gap: 8px; }
   .practice-head {
     display: flex;
     align-items: flex-start;
@@ -296,19 +336,24 @@
   .practice-lines {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 4px 0;
+    gap: 6px;
+    padding: 2px 0;
   }
+  .practice-card.dense .practice-lines { gap: 4px; }
   .p-line {
-    padding: 10px 16px;
+    padding: 9px 15px;
     border-left: 5px solid transparent;
     border-radius: 12px;
-    font-size: clamp(20px, 2.5vw, 31px);
-    line-height: 1.25;
+    font-size: clamp(19px, 2.3vw, 29px);
+    line-height: 1.22;
     font-weight: 640;
     color: rgba(255, 255, 255, 0.62);
     cursor: pointer;
     transition: background 0.12s ease;
+  }
+  .practice-card.dense .p-line {
+    padding: 6px 13px;
+    font-size: clamp(16px, 1.85vw, 22px);
   }
   .p-line:hover { background: rgba(255, 255, 255, 0.04); }
   .p-line.done { color: rgba(255, 255, 255, 0.34); }
@@ -332,10 +377,10 @@
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 18px;
-    padding: 14px 18px;
+    padding: 13px 18px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 11px;
   }
   .scrub-row {
     display: flex;
@@ -392,7 +437,6 @@
     flex-wrap: wrap;
   }
 
-  /* Local loader modal */
   dialog {
     background: #101522;
     color: var(--ink);
@@ -431,24 +475,34 @@
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app" id="appRoot">
   <header class="topbar">
     <div class="brand">
       <span class="badge">AI Karaoke</span>
       <div class="song-meta">
-        <h1 class="song-title" id="songTitle">Loading demo track…</h1>
-        <div class="song-sub" id="songSub">Interactive dual-stem browser player</div>
+        <h1 class="song-title" id="songTitle">Loading…</h1>
+        <div class="song-sub" id="songSub">Dual-stem browser player</div>
       </div>
     </div>
     <div class="top-actions">
+      <select id="songSelect" class="song-select" style="display:none;" aria-label="Choose local song"></select>
       <div class="segmented" role="tablist" aria-label="View layout">
         <button id="modeStageBtn" class="active" type="button">Stage</button>
         <button id="modePracticeBtn" type="button">Practice</button>
       </div>
+      <button id="fullscreenBtn" type="button" title="Toggle fullscreen (F)">⛶ Fullscreen</button>
       <button id="openLocalBtn" type="button">Load Local Song</button>
       <a class="btn-link" href="https://github.com/lout33/ai-karaoke" target="_blank" rel="noreferrer">GitHub</a>
     </div>
   </header>
+
+  <div class="reload-banner" id="reloadBanner">
+    <span>Songs updated on disk (new track or re-aligned lyrics).</span>
+    <div style="display:flex;gap:8px;">
+      <button id="reloadNowBtn" class="secondary-active" type="button">Reload</button>
+      <button id="dismissBannerBtn" type="button">Dismiss</button>
+    </div>
+  </div>
 
   <main class="stage-wrap" id="stageContainer"></main>
 
@@ -482,8 +536,8 @@
       </div>
     </div>
     <div class="status-line">
-      <span id="statusText">Ready — Space play/pause · ↑/↓ lines · L loop line</span>
-      <span>Built-in demo: original song <em>Every Prompt</em></span>
+      <span id="statusText">Space play/pause · ↑/↓ lines · L loop line · F fullscreen</span>
+      <span id="sourceHint">Local-first dual-stem karaoke</span>
     </div>
   </section>
 </div>
@@ -513,6 +567,7 @@
 <script>
 (() => {
   const DEFAULT_MANIFEST = 'demo/every-prompt/manifest.json';
+  const IS_LOCAL = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
 
   const COPY = {
     en: {
@@ -522,6 +577,7 @@
       upNext: 'Up next',
       lastLine: 'Last line',
       startsIn: (s) => `Starts in ${s}s`,
+      skipIntro: (t) => `Skip intro → ${t}`,
       lineOf: (c, t) => `Line ${c} / ${t}`,
       stanza: (i) => `Stanza ${i}`,
       singAlong: 'Sing along — word by word',
@@ -535,6 +591,7 @@
       upNext: 'Ya viene',
       lastLine: 'Última línea',
       startsIn: (s) => `Empieza en ${s}s`,
+      skipIntro: (t) => `Saltar intro → ${t}`,
       lineOf: (c, t) => `Línea ${c} / ${t}`,
       stanza: (i) => `Estrofa ${i}`,
       singAlong: 'Canta palabra por palabra',
@@ -545,6 +602,9 @@
 
   const state = {
     manifest: null,
+    activeManifestPath: DEFAULT_MANIFEST,
+    library: [],
+    libraryRev: null,
     paragraphs: [],
     layout: 'stage',
     sweep: 'smooth',
@@ -567,6 +627,7 @@
   const stageContainer = $('stageContainer');
   const songTitle = $('songTitle');
   const songSub = $('songSub');
+  const songSelect = $('songSelect');
   const clockLabel = $('clockLabel');
   const scrubRange = $('scrubRange');
   const playBtn = $('playBtn');
@@ -576,7 +637,10 @@
   const sweepBtn = $('sweepBtn');
   const modeStageBtn = $('modeStageBtn');
   const modePracticeBtn = $('modePracticeBtn');
+  const fullscreenBtn = $('fullscreenBtn');
+  const reloadBanner = $('reloadBanner');
   const statusText = $('statusText');
+  const sourceHint = $('sourceHint');
   const localDialog = $('localDialog');
 
   const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
@@ -585,6 +649,9 @@
     const s = Math.max(0, Math.floor(sec));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   };
+
+  const escapeHtml = (str) =>
+    String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   const getLang = () => {
     const raw = (state.manifest?.language || 'en').toLowerCase();
@@ -639,16 +706,20 @@
     vocalVolPct.textContent = `${Math.round(state.guideVocalVolume * 100)}%`;
   };
 
-  const loadTrack = (manifest, instUrl, vocalUrl) => {
-    pausePlayback();
+  const loadTrack = (manifest, instUrl, vocalUrl, manifestPath = '', preserveTime = false) => {
+    const prevTime = preserveTime ? state.currentTime : 0;
+    const wasPlaying = preserveTime && state.playing;
+    if (!preserveTime) pausePlayback();
+
     state.manifest = manifest;
+    state.activeManifestPath = manifestPath;
     state.paragraphs = buildParagraphs(manifest);
-    state.currentTime = 0;
+    state.currentTime = clamp(prevTime, 0, Math.max(0, (manifest.duration || 1) - 0.05));
 
     songTitle.textContent = manifest.artist ? `${manifest.title} — ${manifest.artist}` : manifest.title;
     songSub.textContent = `${manifest.lyrics.length} lines · ${state.paragraphs.length} stanzas · ${fmtClock(manifest.duration)}`;
     scrubRange.max = String(manifest.duration || 1);
-    scrubRange.value = '0';
+    scrubRange.value = String(state.currentTime);
 
     instAudio.src = instUrl;
     instAudio.load();
@@ -657,25 +728,97 @@
       vocalAudio.src = vocalUrl;
       vocalAudio.load();
       vocalVolRange.disabled = false;
-      statusText.textContent = 'Loaded instrumental + guide vocal stem.';
+      sourceHint.textContent = manifestPath.startsWith('demo/')
+        ? 'Built-in demo: Every Prompt (dual stems)'
+        : `Local track: ${manifest.slug} (dual stems)`;
     } else {
       vocalAudio.removeAttribute('src');
       vocalAudio.load();
       vocalVolRange.disabled = true;
       vocalVolPct.textContent = 'N/A';
-      statusText.textContent = 'Loaded single audio track (no separate guide vocal stem).';
+      sourceHint.textContent = `Local track: ${manifest.slug || 'custom'} (single audio)`;
+    }
+
+    if (preserveTime && prevTime > 0) {
+      const restore = () => {
+        instAudio.currentTime = state.currentTime;
+        if (vocalAudio.src) vocalAudio.currentTime = state.currentTime;
+        if (wasPlaying) instAudio.play().catch(() => {});
+      };
+      instAudio.addEventListener('loadedmetadata', restore, {once: true});
     }
 
     applyVolumesAndSpeed();
     renderFrame();
   };
 
-  async function loadDemoTrack() {
+  async function fetchManifestByPath(manifestPath, preserveTime = false) {
     revokeUrls();
-    const res = await fetch(DEFAULT_MANIFEST);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const res = await fetch(`${manifestPath}?t=${Date.now()}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${manifestPath}`);
     const manifest = await res.json();
-    loadTrack(manifest, manifest.instrumentalFile, manifest.vocalsFile || null);
+    loadTrack(manifest, manifest.instrumentalFile, manifest.vocalsFile || null, manifestPath, preserveTime);
+  }
+
+  async function refreshLocalLibrary(autoLoad = true) {
+    const [songsRes, verRes] = await Promise.all([fetch('/api/songs'), fetch('/api/version')]);
+    if (!songsRes.ok) throw new Error(`HTTP ${songsRes.status} from /api/songs`);
+    const payload = await songsRes.json();
+    const ver = verRes.ok ? await verRes.json() : null;
+    if (ver) state.libraryRev = ver.rev;
+
+    state.library = payload.songs || [];
+    if (state.library.length > 0) {
+      songSelect.innerHTML = state.library
+        .map((s) => {
+          const label = s.artist ? `${s.title} — ${s.artist}` : s.title;
+          return `<option value="${escapeHtml(s.slug)}">${escapeHtml(label)}${s.isDemo ? ' (Demo)' : ''}</option>`;
+        })
+        .join('');
+      songSelect.style.display = 'inline-block';
+      const selectedSlug = payload.activeSlug || state.library[0].slug;
+      songSelect.value = selectedSlug;
+      if (autoLoad) {
+        const entry = state.library.find((s) => s.slug === selectedSlug) || state.library[0];
+        await fetchManifestByPath(entry.manifestPath, false);
+      }
+    } else if (autoLoad) {
+      await fetchManifestByPath(DEFAULT_MANIFEST, false);
+    }
+  }
+
+  async function selectSong(slug) {
+    if (IS_LOCAL) {
+      const res = await fetch('/api/active', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({slug}),
+      }).catch(() => null);
+      if (res && res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data?.rev) state.libraryRev = data.rev;
+      }
+      const entry = state.library.find((s) => s.slug === slug);
+      if (entry) {
+        songSelect.value = entry.slug;
+        await fetchManifestByPath(entry.manifestPath, false);
+        reloadBanner.classList.remove('show');
+        return;
+      }
+    }
+    await fetchManifestByPath(DEFAULT_MANIFEST, false);
+  }
+
+  async function initLibrary() {
+    if (IS_LOCAL) {
+      try {
+        await refreshLocalLibrary(true);
+        return;
+      } catch (err) {
+        // Fallback to static demo manifest if opened via a plain static server without /api/*
+      }
+    }
+    await fetchManifestByPath(DEFAULT_MANIFEST, false);
   }
 
   const getLineIndices = (t) => {
@@ -704,9 +847,6 @@
     return `<span class="word active-smooth" style="${grad}">${escapeHtml(word.text)}</span>`;
   };
 
-  const escapeHtml = (str) =>
-    String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
   function renderFrame() {
     if (!state.manifest) return;
     const t = state.currentTime;
@@ -720,6 +860,8 @@
     const currentLine = lyrics[displayIndex];
     const nextLine = lyrics[displayIndex + 1];
     const isPreview = activeIndex === -1 && upcomingIndex !== -1;
+    const firstStart = lyrics[0]?.start ?? 0;
+    const canSkipIntro = isReady && firstStart > 4.0 && t < firstStart - 1.5;
 
     if (state.layout === 'stage') {
       if (isFinished) {
@@ -743,6 +885,7 @@
           <div class="cue-row">
             <span class="cue-pill ${isPreview ? 'preview' : ''}">${cueLabel}</span>
             <span class="cue-detail">${cueDetail}</span>
+            ${canSkipIntro ? `<button id="skipIntroBtn" class="skip-intro-btn" type="button">${copy.skipIntro(fmtClock(Math.max(0, firstStart - 1.0)))}</button>` : ''}
           </div>
           <div class="lyric-card ${isPreview ? 'preview' : ''}">
             <div class="lyric-main">${wordsHtml}</div>
@@ -755,6 +898,10 @@
             </div>` : ''}
         </div>`;
 
+      const skipBtn = $('skipIntroBtn');
+      if (skipBtn) {
+        skipBtn.onclick = () => seekTo(Math.max(0, firstStart - 1.0));
+      }
       const nextSeek = $('nextLineSeek');
       if (nextSeek && nextLine) {
         nextSeek.onclick = () => seekTo(Math.max(0, nextLine.start - 0.15));
@@ -766,6 +913,7 @@
     const para = state.paragraphs[pIdx];
     if (!para) return;
 
+    const denseClass = para.lines.length >= 6 ? ' dense' : '';
     const linesHtml = para.lines.map((line, localIdx) => {
       const globalIdx = para.startIndex + localIdx;
       const isCurrent = globalIdx === displayIndex;
@@ -776,18 +924,25 @@
     }).join('');
 
     stageContainer.innerHTML = `
-      <div class="practice-card">
+      <div class="practice-card${denseClass}">
         <div class="practice-head">
           <div>
             <div class="practice-kicker">${copy.singAlong}</div>
             <div class="practice-title">${copy.stanza(pIdx + 1)}</div>
           </div>
-          <div style="color:var(--dim);font-weight:760;font-variant-numeric:tabular-nums;">${pIdx + 1} / ${state.paragraphs.length}</div>
+          <div style="display:flex;align-items:center;gap:12px;">
+            ${canSkipIntro ? `<button id="skipIntroBtn" class="skip-intro-btn" type="button">${copy.skipIntro(fmtClock(Math.max(0, firstStart - 1.0)))}</button>` : ''}
+            <div style="color:var(--dim);font-weight:760;font-variant-numeric:tabular-nums;">${pIdx + 1} / ${state.paragraphs.length}</div>
+          </div>
         </div>
         <div class="practice-lines">${linesHtml}</div>
         <div class="practice-hint">${copy.practiceHint}</div>
       </div>`;
 
+    const skipBtn = $('skipIntroBtn');
+    if (skipBtn) {
+      skipBtn.onclick = () => seekTo(Math.max(0, firstStart - 1.0));
+    }
     stageContainer.querySelectorAll('.p-line').forEach((el) => {
       el.onclick = () => {
         const idx = Number(el.dataset.lineIndex);
@@ -870,10 +1025,44 @@
       vocalUrl = URL.createObjectURL(vocalFile);
       state.objectUrls.push(vocalUrl);
     }
-    loadTrack(manifest, instUrl, vocalUrl);
+    loadTrack(manifest, instUrl, vocalUrl, 'local-upload', false);
     localDialog.close();
   }
 
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  if (IS_LOCAL) {
+    setInterval(async () => {
+      try {
+        const res = await fetch('/api/version');
+        if (!res.ok) return;
+        const ver = await res.json();
+        if (state.libraryRev && ver.rev !== state.libraryRev) {
+          reloadBanner.classList.add('show');
+        }
+      } catch {
+        // Ignore transient network errors during poll
+      }
+    }, 2500);
+  }
+
+  $('reloadNowBtn').onclick = async () => {
+    reloadBanner.classList.remove('show');
+    await refreshLocalLibrary(true).catch(() => {});
+  };
+  $('dismissBannerBtn').onclick = () => reloadBanner.classList.remove('show');
+
+  songSelect.onchange = () => {
+    selectSong(songSelect.value).catch((err) => {
+      statusText.textContent = `Could not switch song: ${err.message}`;
+    });
+  };
   playBtn.onclick = togglePlay;
   $('prevLineBtn').onclick = () => jumpLine(-1);
   $('nextLineBtn').onclick = () => jumpLine(1);
@@ -907,6 +1096,8 @@
     modeStageBtn.classList.remove('active');
     renderFrame();
   };
+  fullscreenBtn.onclick = toggleFullscreen;
+
   document.querySelectorAll('.speed-btn').forEach((btn) => {
     btn.onclick = () => {
       state.speed = Number(btn.dataset.speed);
@@ -924,7 +1115,9 @@
   $('folderInput').onchange = (e) => handleFileList(e.target.files);
   $('filesInput').onchange = (e) => handleFileList(e.target.files);
   $('resetDemoBtn').onclick = () => {
-    loadDemoTrack().catch((err) => { statusText.textContent = `Demo load failed: ${err.message}`; });
+    fetchManifestByPath(DEFAULT_MANIFEST, false).catch((err) => {
+      statusText.textContent = `Demo load failed: ${err.message}`;
+    });
     localDialog.close();
   };
   const dropZone = $('dropZone');
@@ -937,29 +1130,32 @@
   };
 
   window.addEventListener('keydown', (e) => {
-    if (localDialog.open) return;
+    if (localDialog.open || document.activeElement === songSelect) return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     else if (e.code === 'ArrowUp') { e.preventDefault(); jumpLine(-1); }
     else if (e.code === 'ArrowDown') { e.preventDefault(); jumpLine(1); }
     else if (e.code === 'ArrowLeft') { e.preventDefault(); seekTo(state.currentTime - 5); }
     else if (e.code === 'ArrowRight') { e.preventDefault(); seekTo(state.currentTime + 5); }
     else if (e.key === 'l' || e.key === 'L') { loopLineBtn.click(); }
+    else if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
   });
 
-  // Expose minimal debug/automation handle for tests
   window.aiKaraokePlayer = {
     seekTo,
     setLayout: (layout) => (layout === 'practice' ? modePracticeBtn.click() : modeStageBtn.click()),
+    selectSong,
     getState: () => ({
-      title: state.manifest?.title,
+      slug: state.manifest?.slug || '',
+      title: state.manifest?.title || '',
       lines: state.manifest?.lyrics?.length || 0,
       layout: state.layout,
       currentTime: state.currentTime,
+      libraryCount: state.library.length,
     }),
   };
 
-  loadDemoTrack().catch((err) => {
-    songTitle.textContent = 'Could not load built-in demo';
+  initLibrary().catch((err) => {
+    songTitle.textContent = 'Could not load song';
     statusText.textContent = err.message;
   });
   requestAnimationFrame(tick);

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Agent-first CLI for creating, aligning, managing, and rendering ai-karaoke tracks."""
+"""Agent-first CLI for creating, aligning, serving, and rendering ai-karaoke tracks."""
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import shutil
@@ -16,8 +17,8 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
-PUBLIC_DIR = PROJECT_ROOT / "public"
-SONGS_DIR = PUBLIC_DIR / "songs"
+SONGS_DIR = PROJECT_ROOT / "songs"
+DEMO_MANIFEST = PROJECT_ROOT / "docs" / "demo" / "every-prompt" / "manifest.json"
 ACTIVE_JSON = SONGS_DIR / "active.json"
 OUT_DIR = PROJECT_ROOT / "out"
 
@@ -35,6 +36,7 @@ from align import (  # noqa: E402
     read_lyrics_with_stanzas,
     refine_word_timings_with_envelope,
     transcribe_vocals,
+    write_ass,
     write_lrc,
     write_lyrics_txt,
     write_srt,
@@ -144,7 +146,7 @@ def _finalize_manifest(
         if not authoritative:
             raise RuntimeError(f"No readable lyric words found in {lyrics_path}")
         aligned_words, similarity = align_words(authoritative, transcript_words)
-        lyrics_source = str(lyrics_path)
+        lyrics_source = str(lyrics_path.relative_to(PROJECT_ROOT)) if lyrics_path.is_relative_to(PROJECT_ROOT) else str(lyrics_path)
     else:
         source_lines, paragraph_starts = build_lines_from_transcript(transcript_words)
         authoritative = [word for line in source_lines for word in line]
@@ -169,8 +171,8 @@ def _finalize_manifest(
         "sourceUrl": source_url,
         "language": detected_lang,
         "duration": round(duration, 3),
-        "instrumentalFile": instrumental_path.relative_to(PUBLIC_DIR).as_posix(),
-        "vocalsFile": vocals_path.relative_to(PUBLIC_DIR).as_posix() if vocals_path else None,
+        "instrumentalFile": instrumental_path.relative_to(PROJECT_ROOT).as_posix(),
+        "vocalsFile": vocals_path.relative_to(PROJECT_ROOT).as_posix() if vocals_path else None,
         "paragraphStarts": paragraph_starts,
         "lyrics": lines_payload,
         "alignment": {
@@ -188,18 +190,20 @@ def _finalize_manifest(
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     write_lrc(manifest, song_dir / "karaoke.lrc")
     write_srt(manifest, song_dir / "karaoke.srt")
+    write_ass(manifest, song_dir / "karaoke.ass")
     return manifest
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    has_pillow = importlib.util.find_spec("PIL") is not None
+    has_uv = shutil.which("uv") is not None
     report = {
         "tools": {
             "ffmpeg": shutil.which("ffmpeg"),
             "ffprobe": shutil.which("ffprobe"),
             "yt-dlp": shutil.which("yt-dlp"),
-            "node": shutil.which("node"),
-            "npx": shutil.which("npx"),
             "uv": shutil.which("uv"),
+            "pillow": "native" if has_pillow else ("via uv" if has_uv else "missing"),
         },
         "stemEngines": detect_stem_engines(),
         "whisperEngines": detect_whisper_engines(),
@@ -216,7 +220,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print("Whisper engines:")
         for k, v in report["whisperEngines"].items():
             print(f"  {k:18s}: {v}")
-    missing_core = [k for k in ("ffmpeg", "ffprobe", "node", "npx") if not report["tools"][k]]
+    missing_core = [k for k in ("ffmpeg", "ffprobe") if not report["tools"][k]]
     return 1 if missing_core else 0
 
 
@@ -421,7 +425,7 @@ def cmd_list(_: argparse.Namespace) -> int:
     if ACTIVE_JSON.is_file():
         active_slug = json.loads(ACTIVE_JSON.read_text(encoding="utf-8")).get("slug")
     if not SONGS_DIR.is_dir():
-        print("No local songs in public/songs/ yet. Built-in demo: demo/every-prompt/manifest.json")
+        print("No local songs in songs/ yet. Built-in demo: docs/demo/every-prompt/manifest.json")
         return 0
     found = False
     for manifest_file in sorted(SONGS_DIR.glob("*/manifest.json")):
@@ -433,16 +437,15 @@ def cmd_list(_: argparse.Namespace) -> int:
             f"({data.get('artist') or 'unknown'}) | {data.get('duration')}s | {len(data.get('lyrics', []))} lines"
         )
     if not found:
-        print("No local songs in public/songs/ yet.")
+        print("No local songs in songs/ yet.")
     return 0
 
 
 def cmd_use(args: argparse.Namespace) -> int:
-    if args.slug == "demo":
-        demo_manifest = PUBLIC_DIR / "demo" / "every-prompt" / "manifest.json"
-        if not demo_manifest.is_file():
-            raise FileNotFoundError(f"Demo manifest not found: {demo_manifest}")
-        data = json.loads(demo_manifest.read_text(encoding="utf-8"))
+    if args.slug in {"demo", "every-prompt"}:
+        if not DEMO_MANIFEST.is_file():
+            raise FileNotFoundError(f"Demo manifest not found: {DEMO_MANIFEST}")
+        data = json.loads(DEMO_MANIFEST.read_text(encoding="utf-8"))
         set_active_song("demo/every-prompt/manifest.json", data)
         print("Active song set to built-in demo: Every Prompt")
         return 0
@@ -456,85 +459,63 @@ def cmd_use(args: argparse.Namespace) -> int:
     return 0
 
 
-def _find_system_chrome() -> str | None:
-    candidates = [
-        Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-        Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
-        Path("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
-    ]
-    for candidate in candidates:
-        if candidate.is_file():
-            return str(candidate)
-    for name in ("google-chrome", "chromium", "chromium-browser"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
+def cmd_serve(args: argparse.Namespace) -> int:
+    cmd = [sys.executable, str(PROJECT_ROOT / "server.py"), "--host", args.host, "--port", str(args.port)]
+    if args.open:
+        cmd.append("--open")
+    return subprocess.run(cmd, cwd=PROJECT_ROOT).returncode
 
 
 def cmd_render(args: argparse.Namespace) -> int:
-    manifest_rel = (
-        "demo/every-prompt/manifest.json" if args.slug == "demo" else f"songs/{args.slug}/manifest.json"
-    )
-    if not (PUBLIC_DIR / manifest_rel).is_file():
-        raise FileNotFoundError(f"Manifest not found: {PUBLIC_DIR / manifest_rel}")
+    manifest_file = DEMO_MANIFEST if args.slug in {"demo", "every-prompt"} else (SONGS_DIR / args.slug / "manifest.json")
+    if not manifest_file.is_file():
+        raise FileNotFoundError(f"Manifest not found: {manifest_file}")
 
-    if args.aspect == "9:16":
-        comp_id = "KaraokeVertical"
-    elif args.layout == "practice":
-        comp_id = "KaraokePractice"
-    else:
-        comp_id = "KaraokeStage"
-
-    out_path = Path(args.out) if args.out else OUT_DIR / f"{args.slug}-{args.layout}-{args.aspect.replace(':', 'x')}.mp4"
+    ext = "png" if args.still is not None else "mp4"
+    out_path = Path(args.out) if args.out else OUT_DIR / f"{args.slug}-{args.layout}-{args.aspect.replace(':', 'x')}.{ext}"
     if not out_path.is_absolute():
         out_path = PROJECT_ROOT / out_path
-    out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    props = {
-        "manifestPath": manifest_rel,
-        "layout": args.layout,
-        "aspect": args.aspect,
-        "guideVocalVolume": args.guide_vocals,
-        "speed": args.speed,
-        "trimStartSec": args.trim_start,
-        "wordSweep": args.word_sweep,
-        "uiLanguage": args.lang,
-    }
-    base_cmd = [
-        "npx",
-        "remotion",
-        "render",
-        "src/index.ts",
-        comp_id,
+    render_script = SCRIPT_DIR / "render.py"
+    render_args = [
+        str(render_script),
+        "--manifest",
+        str(manifest_file),
+        "--out",
         str(out_path),
-        f"--props={json.dumps(props)}",
+        "--layout",
+        args.layout,
+        "--aspect",
+        args.aspect,
+        "--guide-vocals",
+        str(args.guide_vocals),
+        "--instrumental-volume",
+        str(args.instrumental_volume),
+        "--speed",
+        str(args.speed),
+        "--trim-start",
+        str(args.trim_start),
+        "--word-sweep",
+        args.word_sweep,
+        "--lang",
+        args.lang,
     ]
-    if args.frames:
-        base_cmd.append(f"--frames={args.frames}")
+    if args.start is not None:
+        render_args += ["--start", str(args.start)]
+    if args.duration is not None:
+        render_args += ["--duration", str(args.duration)]
+    if args.still is not None:
+        render_args += ["--still", str(args.still)]
 
-    cmd = list(base_cmd)
-    if args.browser_executable:
-        cmd.append(f"--browser-executable={args.browser_executable}")
-        cmd.append(f"--chrome-mode={args.chrome_mode or 'chrome-for-testing'}")
-    elif args.chrome_mode:
-        cmd.append(f"--chrome-mode={args.chrome_mode}")
+    if importlib.util.find_spec("PIL") is not None:
+        cmd = [sys.executable, *render_args]
+    else:
+        uv_bin = shutil.which("uv")
+        if not uv_bin:
+            raise RuntimeError("Pillow (`PIL`) is required for offline MP4 export. Install `pillow` or `uv`.")
+        cmd = [uv_bin, "run", "--python", "3.12", "--with", "pillow", "python", *render_args]
 
     completed = subprocess.run(cmd, cwd=PROJECT_ROOT)
-    if completed.returncode != 0 and not args.browser_executable:
-        system_chrome = _find_system_chrome()
-        if system_chrome:
-            print(
-                f"Default Remotion browser failed (exit {completed.returncode}); "
-                f"retrying with system browser: {system_chrome}",
-                file=sys.stderr,
-            )
-            retry_cmd = list(base_cmd) + [
-                f"--browser-executable={system_chrome}",
-                f"--chrome-mode={args.chrome_mode or 'chrome-for-testing'}",
-            ]
-            completed = subprocess.run(retry_cmd, cwd=PROJECT_ROOT)
-
     return completed.returncode
 
 
@@ -542,13 +523,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ai_karaoke", description="AI Karaoke Creator CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_doc = sub.add_parser("doctor", help="Check installed audio, stem, Whisper, and Remotion tools")
+    p_doc = sub.add_parser("doctor", help="Check installed audio, stem, Whisper, and export tools")
     p_doc.add_argument("--json", action="store_true")
     p_doc.set_defaults(func=cmd_doctor)
 
     p_create = sub.add_parser("create", help="Create a karaoke track from a YouTube URL or local audio file")
     p_create.add_argument("source", help="YouTube/media URL or local audio file path")
-    p_create.add_argument("--slug", help="Output folder slug under public/songs/")
+    p_create.add_argument("--slug", help="Output folder slug under songs/")
     p_create.add_argument("--title", help="Display song title")
     p_create.add_argument("--artist", default=None, help="Display artist name")
     p_create.add_argument("--lang", default="auto", help="Language code (auto, en, es, ...)")
@@ -561,7 +542,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument("--prompt", default=None, help="Optional initial prompt hint for Whisper")
     p_create.add_argument("--format", default="mp3", choices=["mp3", "wav"])
     p_create.add_argument("--no-refine", action="store_true", help="Skip vocal RMS onset/offset refinement")
-    p_create.add_argument("--no-activate", action="store_true", help="Do not update public/songs/active.json")
+    p_create.add_argument("--no-activate", action="store_true", help="Do not update songs/active.json")
     p_create.add_argument("--force-stems", action="store_true")
     p_create.add_argument("--force-transcribe", action="store_true")
     p_create.set_defaults(func=cmd_create)
@@ -576,26 +557,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_align.add_argument("--no-activate", action="store_true")
     p_align.set_defaults(func=cmd_align)
 
-    p_list = sub.add_parser("list", help="List generated songs in public/songs/")
+    p_list = sub.add_parser("list", help="List generated songs in songs/")
     p_list.set_defaults(func=cmd_list)
 
-    p_use = sub.add_parser("use", help="Set the active song loaded by default in Remotion Studio")
-    p_use.add_argument("slug", help="Song slug under public/songs/ (or 'demo')")
+    p_use = sub.add_parser("use", help="Set the active song loaded by default in the local player")
+    p_use.add_argument("slug", help="Song slug under songs/ (or 'demo')")
     p_use.set_defaults(func=cmd_use)
 
-    p_render = sub.add_parser("render", help="Render a karaoke video with Remotion")
-    p_render.add_argument("slug", help="Song slug under public/songs/ (or 'demo')")
+    p_serve = sub.add_parser("serve", help="Start the zero-dependency local karaoke web player")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8097)
+    p_serve.add_argument("--open", action="store_true")
+    p_serve.set_defaults(func=cmd_serve)
+
+    p_render = sub.add_parser("render", help="Render an offline MP4 video (or PNG still) with Pillow + FFmpeg")
+    p_render.add_argument("slug", help="Song slug under songs/ (or 'demo')")
     p_render.add_argument("--layout", default="stage", choices=["stage", "practice"])
     p_render.add_argument("--aspect", default="16:9", choices=["16:9", "9:16"])
     p_render.add_argument("--guide-vocals", type=float, default=0.0)
+    p_render.add_argument("--instrumental-volume", type=float, default=1.0)
     p_render.add_argument("--speed", type=float, default=1.0)
     p_render.add_argument("--trim-start", type=float, default=0.0)
+    p_render.add_argument("--start", type=float, default=None, help="Clip start time in song seconds")
+    p_render.add_argument("--duration", type=float, default=None, help="Clip output duration in seconds")
     p_render.add_argument("--word-sweep", default="smooth", choices=["smooth", "snap"])
     p_render.add_argument("--lang", default="auto", choices=["auto", "en", "es"])
-    p_render.add_argument("--frames", default=None, help="Frame range e.g. 0-450")
-    p_render.add_argument("--out", default=None, help="Output MP4 path")
-    p_render.add_argument("--browser-executable", default=None, help="Custom Chrome/Chromium executable path")
-    p_render.add_argument("--chrome-mode", default=None, help="Remotion --chrome-mode override")
+    p_render.add_argument("--still", type=float, default=None, help="Export a single PNG frame at N seconds")
+    p_render.add_argument("--out", default=None, help="Output file path")
     p_render.set_defaults(func=cmd_render)
 
     return parser

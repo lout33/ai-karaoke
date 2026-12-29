@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
-"""Unit tests for ai-karaoke lyrics parsing, alignment, RMS refinement, and exports."""
+"""Unit tests for ai-karaoke alignment, RMS refinement, exports, and local HTTP server."""
 
 from __future__ import annotations
 
+import json
 import math
 import struct
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.request
 import wave
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = SCRIPT_DIR.parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from align import (  # noqa: E402
     TimedWord,
@@ -23,9 +29,11 @@ from align import (  # noqa: E402
     load_vocal_envelope,
     read_lyrics_with_stanzas,
     refine_word_timings_with_envelope,
+    write_ass,
     write_lrc,
     write_srt,
 )
+from server import ThreadedKaraokeServer  # noqa: E402
 
 
 class PipelineTests(unittest.TestCase):
@@ -52,7 +60,6 @@ class PipelineTests(unittest.TestCase):
         aligned, ratio = align_words(authoritative, transcript)
         self.assertGreater(ratio, 0.7)
         self.assertEqual(len(aligned), 5)
-        # Inserted missing words should stay near "world" rather than stretching 28 seconds
         self.assertLess(aligned[3].end, 5.0)
         self.assertEqual(aligned[4].start, 30.0)
 
@@ -68,7 +75,6 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(all(len(line) >= 2 for line in lines))
 
     def test_rms_refinement_snaps_to_synthetic_vocal_pulse(self) -> None:
-        # Build a 4-second 16kHz WAV with silence [0..1.0), strong tone [1.0..1.6), silence [1.6..4.0)
         sr = 16000
         with tempfile.TemporaryDirectory() as tmp:
             wav_path = Path(tmp) / "vocals.wav"
@@ -92,7 +98,7 @@ class PipelineTests(unittest.TestCase):
             self.assertLessEqual(word["end"], 1.75)
             self.assertGreaterEqual(stats["starts"], 1)
 
-    def test_lrc_and_srt_writers(self) -> None:
+    def test_lrc_srt_and_ass_writers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             manifest = {
                 "title": "Test Song",
@@ -111,12 +117,66 @@ class PipelineTests(unittest.TestCase):
             }
             lrc = Path(tmp) / "out.lrc"
             srt = Path(tmp) / "out.srt"
+            ass = Path(tmp) / "out.ass"
             write_lrc(manifest, lrc)
             write_srt(manifest, srt)
-            lrc_text = lrc.read_text(encoding="utf-8")
-            srt_text = srt.read_text(encoding="utf-8")
-            self.assertIn("[00:01.25]<00:01.25> Hola <00:01.90> mundo", lrc_text)
-            self.assertIn("00:00:01,250 --> 00:00:02,750\nHola mundo", srt_text)
+            write_ass(manifest, ass)
+            self.assertIn("[00:01.25]<00:01.25> Hola <00:01.90> mundo", lrc.read_text(encoding="utf-8"))
+            self.assertIn("00:00:01,250 --> 00:00:02,750\nHola mundo", srt.read_text(encoding="utf-8"))
+            ass_text = ass.read_text(encoding="utf-8")
+            self.assertIn("[V4+ Styles]", ass_text)
+            self.assertIn("{\\kf65}Hola {\\kf85}mundo", ass_text)
+
+    def test_local_server_api_and_byte_ranges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs").mkdir(parents=True)
+            (root / "docs" / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+            song_dir = root / "songs" / "sample"
+            song_dir.mkdir(parents=True)
+            audio_bytes = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            (song_dir / "instrumental.mp3").write_bytes(audio_bytes)
+            (song_dir / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "slug": "sample",
+                        "title": "Sample Song",
+                        "artist": "Test",
+                        "language": "en",
+                        "duration": 10.0,
+                        "instrumentalFile": "songs/sample/instrumental.mp3",
+                        "paragraphStarts": [0],
+                        "lyrics": [{"text": "hello world", "start": 1.0, "end": 2.0, "words": []}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            server = ThreadedKaraokeServer(("127.0.0.1", 0), root=root)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/songs") as resp:
+                    songs = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(songs["activeSlug"], "sample")
+                    self.assertEqual(songs["songs"][0]["title"], "Sample Song")
+
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/version") as resp:
+                    ver = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(len(ver["rev"]), 16)
+
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/songs/sample/instrumental.mp3",
+                    headers={"Range": "bytes=4-15"},
+                )
+                with urllib.request.urlopen(req) as resp:
+                    self.assertEqual(resp.status, 206)
+                    self.assertEqual(resp.headers.get("Content-Range"), f"bytes 4-15/{len(audio_bytes)}")
+                    self.assertEqual(resp.read(), audio_bytes[4:16])
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == "__main__":
